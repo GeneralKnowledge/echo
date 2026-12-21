@@ -7,7 +7,7 @@ import Observation
 private let log = ForgeLog("Recorder")
 
 /// Tells the person that recording stopped when they can't see the app.
-public struct RecorderAlerts {
+public struct RecorderAlerts: Sendable {
     public var prepare: @MainActor () async -> Void
     public var recordingStopped: @MainActor () async -> Void
     public var clear: @MainActor () -> Void
