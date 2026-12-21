@@ -1,0 +1,22 @@
+# Recordings, keys and anything derived from them never belong in git.
+/server/recordings/
+/server/state/
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.opus
+*.wma
+*.aac
+*.amr
+*.db
+*.sqlite
+*.sqlite3
+
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+.venv/
+.pytest_cache/

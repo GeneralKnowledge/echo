@@ -1,0 +1,25 @@
+[project]
+name = "echo-server"
+version = "0.1.0"
+description = "The laptop side of Echo: receives, stores and keeps track of recordings"
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=42",
+    "fastapi>=0.110",
+    "segno>=1.6",
+    "tomli>=2; python_version < '3.11'",
+    "uvicorn>=0.29",
+]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.27", "pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["echo_server"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
