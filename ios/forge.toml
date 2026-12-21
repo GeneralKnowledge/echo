@@ -1,0 +1,54 @@
+[app]
+name = "Echo"
+bundle_id = "org.forgemobile.echo"
+minimum_ios = "17.0"
+# display_name = "Echo"   # home-screen name (default: name)
+version = "0.1.0"                   # CFBundleShortVersionString
+build_number = "1"                  # CFBundleVersion; raise it for every upload
+
+[rust]
+# This app's own Rust crate: logic, state, persistence, networking.
+path = "rust"
+
+[build]
+ios_device = true
+ios_simulator = false
+
+# The app's Swift module names: its bindings (Generated/ForgeFFI) and its
+# views and models (Sources/AppHost). Named after the app, so another app
+# can host this one (docs/app-crate.md).
+[swift]
+bindings_module = "EchoFFI"
+app_module = "EchoApp"
+
+# iOS settings. Forge writes Info.plist, App.entitlements and xtool.yml from
+# this section on every `forge build ios` / `forge run ios` (or `forge config
+# sync`), so edit them here, not in those files. All keys: docs/app-config.md.
+[ios]
+# The SwiftPM product xtool builds (Package.swift). It is the app's executable,
+# so it names the process in `forge device logs --process` and crash reports.
+xtool_product = "EchoXtool"
+# icon = "Resources/AppIcon.png"    # 1024x1024 PNG
+# Where it runs as a native app: ["iphone"], or ["iphone", "ipad"] once its
+# screens adapt to a wide window (docs/app-config.md). iPhone-only apps
+# still run on an iPad, scaled.
+devices = ["iphone"]
+orientations = ["portrait"]
+# Recording carries on with the screen locked or another app open.
+background_modes = ["audio"]
+
+# The text iOS shows when the app asks for a permission.
+[ios.permissions]
+microphone = "Echo records the conversations you choose to record."
+
+# No data_protection entry: iOS's default lets Echo write while the phone is
+# locked. "complete" would stop a recording when the screen locks.
+[ios.entitlements]
+
+[ios.signing]
+team_type = "free"                # "free" (Apple ID) or "paid" (Developer Program)
+# team_id = "ABCDE12345"            # for the Xcode project (macOS, optional)
+
+[ui_test]
+# UI tests run on throwaway data (ForgeKit).
+test_data_args = ["-ForgeTemporaryData"]

@@ -1,0 +1,33 @@
+# Records for a few seconds, stops, and finds the recording in the list.
+# Allow the microphone once by hand first: iOS's own prompt isn't part of the
+# app. Run with the phone plugged in:  forge ui run uitests/smoke.toml
+
+name = "Smoke: record, stop, see it saved"
+app = "org.forgemobile.echo"
+
+[[step]]
+terminate = {}
+
+[[step]]
+launch = {}
+
+[[step]]
+tap = { id = "record.start" }
+
+[[step]]
+expect = { id = "record.pause", enabled = true }
+
+[[step]]
+screenshot = "1-recording"
+
+[[step]]
+tap = { id = "record.stop" }
+
+[[step]]
+expect = { id = "record.start", enabled = true }
+
+[[step]]
+tap = { label = "Recordings" }
+
+[[step]]
+expect = { id = "recordings.row" }

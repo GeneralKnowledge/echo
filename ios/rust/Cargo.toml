@@ -1,0 +1,56 @@
+# This app's Rust library: its logic, state, persistence and networking, and the
+# UniFFI API the SwiftUI app calls. `forge build` rebuilds it and
+# regenerates the bindings.
+[package]
+name = "echo-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+# Named after the app, so another app can link this crate (Device Lab hosts
+# the example apps that way). Forge stages it as libforge_ffi.a whatever its
+# name; the Swift bindings are the module forge.toml's [swift]
+# bindings_module names. No cdylib: Cargo would link one for iOS when another
+# crate depends on this one; `forge bindings generate` builds its own.
+name = "echo_core"
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+# The ixOS framework, pinned to release 0.7.0 (the commit in ixOS's
+# forge-release.toml), matching the ForgeKit version in Package.swift.
+# Move both together.
+# The application runtime: one core per process, serial commands, revisions,
+# lifecycle, cancellation, shutdown (docs/app-model-review.md).
+forge-app = { git = "https://github.com/GeneralKnowledge/ixOS.git", rev = "2c8c8efa9fc1db412fec87ae84bb7c5a761ae62f" }
+forge-runtime = { git = "https://github.com/GeneralKnowledge/ixOS.git", rev = "2c8c8efa9fc1db412fec87ae84bb7c5a761ae62f" }
+forge-storage = { git = "https://github.com/GeneralKnowledge/ixOS.git", rev = "2c8c8efa9fc1db412fec87ae84bb7c5a761ae62f", features = ["sqlite"] }
+# Native services (Keychain, directories, notifications, permissions, deep
+# links): `pub use forge_native as native;` in src/lib.rs, with their Swift in
+# ForgeKit's ForgeNative. To drop them, remove that line, this dependency and
+# the ForgeNative product in Package.swift. See docs/native-services.md.
+forge-native = { git = "https://github.com/GeneralKnowledge/ixOS.git", rev = "2c8c8efa9fc1db412fec87ae84bb7c5a761ae62f" }
+# Must match the uniffi-bindgen Forge generates bindings with.
+uniffi = "=0.32.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+# SQLite, the version forge-storage uses.
+rusqlite = "0.41"
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2.0"
+
+[dev-dependencies]
+tempfile = "3.14"
+
+# Its own workspace: the app builds the same inside or outside the Forge checkout.
+[workspace]
+
+[profile.release]
+# Smaller app binaries; Rust panics still reach the host as errors via UniFFI.
+lto = true
+codegen-units = 1
+
+# App code has no unsafe Rust; UniFFI's generated scaffolding passes this too.
+[lints.rust]
+unsafe_code = "forbid"
