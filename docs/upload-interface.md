@@ -20,7 +20,7 @@ The server sends its own certificate followed by the authority's. A native app m
 
 Chunks are raw signed 16-bit little-endian samples (`pcm_s16le`), with no header. Stereo samples are interleaved. The sample rate and the number of channels stay the same for the whole recording.
 
-A chunk can be any length up to 4 MiB. About 2 seconds suits live transcription. At 48 kHz mono, an hour is about 346 MB. At 16 kHz it is about 115 MB.
+A chunk can be any length up to 4 MiB. 1 second suits live transcription, because words cannot appear before their chunk arrives. At 48 kHz mono, an hour is about 346 MB. At 16 kHz it is about 115 MB.
 
 A "sample" below means one sample for every channel, so a stereo sample is 4 bytes.
 
@@ -118,6 +118,33 @@ Errors have the form `{"error": "<code>", "message": "<explanation>"}`. Retry wh
 | 422 | `invalid_request`, `invalid_chunk`, `chunk_misplaced`, `too_many_chunks`, `sample_count_mismatch` | The app has a bug. Keep the phone's copy and report it. |
 | 507 | `disk_full` | Tell the person, and retry later. |
 
-## Not in version 1
+## Recordings and transcripts
 
-Live transcripts are not available yet. They will be added as new requests, and the ones above will not change.
+```
+GET /v1/recordings?limit=20
+```
+
+This returns the newest recordings first, including any that are still arriving. For each one it gives `recording_id`, `state` (`receiving` or `saved`), `recorded_at`, `duration_seconds`, `workspace`, and `transcription` (`pending`, `running`, `done` or `failed`).
+
+```
+GET /v1/recordings/2027-01-04-001/transcript?after=0
+
+{
+  "recording_id": "2027-01-04-001",
+  "recording": "receiving",
+  "stage": "running",
+  "kind": "live",
+  "model": "small.en",
+  "complete": false,
+  "count": 1,
+  "segments": [{"start": 0.4, "end": 3.1, "text": "Can you call the supplier?", "speaker": null, "confidence": 0.91, ...}],
+  "unsettled": "I think they",
+  "transcription": {"state": "ready", "message": ""}
+}
+```
+
+- Times are in seconds from the start of the original audio.
+- `kind` is `live` while recording and `final` once the more accurate transcript is complete. It is `null` before there is any text. When `kind` or `model` changes, discard what you have and fetch from 0.
+- `unsettled` holds the newest words, which may still change.
+- `after` leaves out the segments before that number, and `count` is how many there are in total. The last segment can still grow, so ask for `count - 1` to follow along.
+- `transcription.state` is `ready`, `loading`, `unavailable` or `off`, and `message` explains it in words for the person. Recording is not affected.

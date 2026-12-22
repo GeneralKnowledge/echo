@@ -66,19 +66,59 @@ def _serve(args, config: settings.Config, library: Library) -> int:
 
     from echo_server.api import create_app
 
+    from echo_server.worker import Worker
+
     library.create()
     identity = security.load_or_create(config)
     setup.start(config.setup_port, identity.authority_file, security.server_url(config))
     print(f"Echo is at {security.server_url(config)}", flush=True)
     print("To connect a phone, run the pair command in another terminal.", flush=True)
-    uvicorn.run(
-        create_app(library, identity.access_key),
-        host="0.0.0.0",
-        port=config.port,
-        ssl_certfile=identity.certificate_file,
-        ssl_keyfile=identity.key_file,
-        access_log=False,
-    )
+    worker = Worker(config, args.config) if config.transcription.enabled else None
+    if worker:
+        worker.start()
+    try:
+        uvicorn.run(
+            create_app(library, identity.access_key, config.state_dir if worker else None),
+            host="0.0.0.0",
+            port=config.port,
+            ssl_certfile=identity.certificate_file,
+            ssl_keyfile=identity.key_file,
+            access_log=False,
+        )
+    finally:
+        if worker:
+            worker.stop()
+    return 0
+
+
+def _transcriber(args, config: settings.Config, library: Library) -> int:
+    from echo_server.transcriber import Transcriber
+
+    Transcriber(library, config.transcription, config.state_dir).run()
+    return 0
+
+
+def _get_models(args, config: settings.Config, library: Library) -> int:
+    from echo_server import engine
+
+    try:
+        engine.get_models(config.transcription)
+    except ImportError as e:
+        raise LibraryError("faster-whisper is not installed. See server/README.md.") from e
+    except engine.EngineUnavailable as e:
+        raise LibraryError(str(e)) from e
+    return 0
+
+
+def _transcribe_again(args, config: settings.Config, library: Library) -> int:
+    from echo_server import transcripts
+
+    for recording_id in args.recording_id:
+        library.load(recording_id)
+        final = transcripts.folder(library, recording_id) / f"{transcripts.FINAL}.json"
+        final.unlink(missing_ok=True)
+        library.set_stage(recording_id, "transcription", "pending")
+        print(f"{recording_id} will be transcribed again while serve is running")
     return 0
 
 
@@ -179,6 +219,19 @@ def _parser() -> argparse.ArgumentParser:
     pairing = commands.add_parser("pair", help="show the codes that connect a phone")
     pairing.add_argument("--app", action="store_true", help="show the code for the native app")
     pairing.set_defaults(run=_pair)
+
+    models = commands.add_parser("get-models", help="download the transcription models")
+    models.set_defaults(run=_get_models)
+
+    again = commands.add_parser(
+        "transcribe-again", help="make a new transcript, for example with a better model"
+    )
+    again.add_argument("recording_id", nargs="+")
+    again.set_defaults(run=_transcribe_again)
+
+    # Started by serve. It has no help text, so it is not listed.
+    transcriber = commands.add_parser("transcriber")
+    transcriber.set_defaults(run=_transcriber)
 
     finishing = commands.add_parser(
         "finish", help="save an unfinished recording when the phone cannot send the rest"

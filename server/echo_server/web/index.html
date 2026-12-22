@@ -41,7 +41,13 @@
 
     <section>
       <h2>Live transcript</h2>
-      <div id="transcript" aria-live="polite"><p class="quiet">Transcription isn’t set up yet. Words will appear here once it is.</p></div>
+      <div id="transcript"></div>
+    </section>
+
+    <section>
+      <h2>On the laptop</h2>
+      <p id="none-saved" class="quiet">No recordings yet.</p>
+      <ul id="saved"></ul>
     </section>
 
     <section>
@@ -50,6 +56,13 @@
       <ul id="recordings"></ul>
     </section>
   </main>
+
+  <template id="saved-recording">
+    <li>
+      <button class="open" aria-expanded="false"><span class="title"></span><span class="detail"></span></button>
+      <div class="transcript" hidden></div>
+    </li>
+  </template>
 
   <template id="recording">
     <li>

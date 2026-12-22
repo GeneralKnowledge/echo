@@ -19,6 +19,8 @@ Run the commands below from this folder, as `.venv/bin/python -m echo_server <co
 |---|---|
 | `serve` | Run Echo, so that the phone can record and send audio. |
 | `pair` | Show the QR codes that connect a phone. |
+| `get-models` | Download the transcription models. |
+| `transcribe-again <id>` | Make a new transcript, for example with a better model. |
 | `finish <id>` | Save an unfinished recording when the phone cannot send the rest. |
 | `import <folder or file>` | Import new recordings from a recorder or a folder. |
 | `list` | List recordings and their processing status. |
@@ -33,7 +35,7 @@ Run the commands below from this folder, as `.venv/bin/python -m echo_server <co
 
 **Keep Echo open and the phone unlocked while you record.** An iPhone stops a page's microphone when it locks, when you switch apps, or during a call. Echo shows when that happens and starts again when it can. The break is noted in the recording's manifest.
 
-Echo stores audio on the phone first, then sends it to the laptop every 2 seconds. If the laptop is out of reach, recording carries on and the rest is sent when both are connected and Echo is open. The page also opens without the laptop, once it has been opened with it.
+Echo stores audio on the phone first, then sends it to the laptop every second. If the laptop is out of reach, recording carries on and the rest is sent when both are connected and Echo is open. The page also opens without the laptop, once it has been opened with it.
 
 The phone keeps its copy until you remove it, or until it is full. Then Echo removes the oldest copies that the laptop has confirmed. An hour is about 346 MB at the 48 kHz that most iPhones use. Safari may delete a site's data after 7 days of use without visiting that site, so do not leave unsent audio on the phone for long.
 
@@ -44,6 +46,42 @@ Install `avahi-daemon` before you pair, so that the phone uses `<hostname>.local
 ### How a recording is stored
 
 Each chunk is on the laptop's disk before the phone is told that it arrived, so stopping either side does not lose it. While a recording is arriving, it is in `recordings/live/<ID>/`. When it is complete, it becomes a WAV file among the originals. The details are in [the upload interface](../docs/upload-interface.md).
+
+## Transcription
+
+Echo makes two transcripts of each recording, both on the laptop:
+
+- **Live words** appear on the phone while you record. Grey words may still change. Another device that is connected to Echo shows them too.
+- **The final transcript** replaces them after recording. It is made from the original audio with a larger, more accurate model. Imported files get one too.
+
+Transcription runs in its own process beside `serve`, so if it fails, recording carries on. It does one thing at a time: a new recording interrupts a final transcript, which is picked up again later.
+
+### Setting it up
+
+```
+.venv/bin/pip install -e '.[transcription]'
+.venv/bin/python -m echo_server get-models
+```
+
+This needs an NVIDIA GPU, and about 4 GB of disk space: 1.6 GB for NVIDIA's libraries, 2.1 GB for the models, and some for the rest. If another project on the laptop already has cuBLAS 12 and cuDNN 9.10, leave those out and set `gpu_libraries` in `echo.toml` to that copy:
+
+```
+.venv/bin/pip install -e . faster-whisper==1.2.1 ctranslate2==4.9.4
+```
+
+Echo only reads that copy, but stops transcribing if the other project removes or upgrades it. Models that are already on the laptop can be named under `model_folders` in the same way.
+
+`get-models` is the only command that downloads anything.
+
+### Changing the models
+
+Set `live_model` and `final_model` in `echo.toml`, run `get-models`, and restart `serve`. Recordings that already have a transcript keep it. Use `transcribe-again` to replace one.
+
+The defaults, and the rules for when a live word counts as settled, come from a benchmark on the laptop. Neither transcript uses noise reduction, which made errors worse. The final one does not use speech detection either, because that lost people who were far from the microphone.
+
+### When another program uses the GPU
+
+Echo waits until enough GPU memory is free (`gpu_memory_mb` in `echo.toml`), and the page says that it is waiting. Final transcripts are made once there is room. Echo gives the memory back when it has nothing to do.
 
 ## Importing files
 
@@ -68,6 +106,8 @@ Every recording, from the phone or a file, gets an ID such as `2027-01-04-001` a
 
 For a phone recording, `source.gaps` lists the pauses and interruptions, and `source.lost` lists audio that never arrived. Lost audio is replaced with silence, so times in the recording stay right.
 
+Transcripts are in `recordings/transcripts/<ID>/`, as `live.json` and `final.json`. Every segment has its times in the original audio, and every word has its own. They can be made again from the originals.
+
 ## Privacy
 
 Git ignores the recordings, keys, audio files and databases. The recordings are not encrypted on disk yet, so keep them on an encrypted disk.
@@ -82,6 +122,8 @@ To disconnect every phone, delete `state/access-key`, restart `serve`, and pair 
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/python -m pytest
 ```
+
+The transcription tests use a stand-in for the speech model, and are skipped unless `faster-whisper` is installed.
 
 The tests of the recording page need a browser, and are skipped without one:
 

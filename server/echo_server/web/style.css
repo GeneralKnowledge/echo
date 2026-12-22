@@ -56,3 +56,13 @@ li:first-child { border-top: 0; padding-top: 4px; }
 .title { font-weight: 600; }
 .actions { display: flex; gap: 8px; margin-top: 8px; }
 .actions button { font-size: .92rem; }
+
+.words { max-height: 45vh; overflow-y: auto; margin-top: 6px; }
+.words p { display: flex; gap: 10px; margin: 0 0 8px; }
+.words time { flex: none; min-width: 2.8rem; color: var(--quiet); font-size: .85rem; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.words .unsettled { color: var(--quiet); padding-left: calc(2.8rem + 10px); }
+.words .unsettled:empty { display: none; }
+.open { width: 100%; border: 0; padding: 0; text-align: left; font-weight: 400; }
+.open span { display: block; }
+.open .detail::after { content: " · Show"; }
+.open[aria-expanded="true"] .detail::after { content: " · Hide"; }

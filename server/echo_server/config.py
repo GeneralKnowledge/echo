@@ -22,6 +22,21 @@ class ConfigError(Exception):
 
 
 @dataclass(frozen=True)
+class TranscriptionConfig:
+    enabled: bool
+    engine: str
+    live_model: str
+    final_model: str
+    language: str
+    device: str
+    compute_type: str
+    live_update_seconds: float
+    gpu_libraries: str
+    model_folders: dict[str, str]
+    gpu_memory_mb: dict[str, int]
+
+
+@dataclass(frozen=True)
 class Config:
     recordings_dir: Path
     default_device: str
@@ -31,6 +46,7 @@ class Config:
     host: str
     port: int
     setup_port: int
+    transcription: TranscriptionConfig
 
 
 def load(path: Path = DEFAULT_CONFIG) -> Config:
@@ -48,11 +64,14 @@ def load(path: Path = DEFAULT_CONFIG) -> Config:
             host=server["host"],
             port=server["port"],
             setup_port=server["setup_port"],
+            transcription=TranscriptionConfig(**data["transcription"]),
         )
     except OSError as e:
         raise ConfigError(f"cannot read {path}: {e.strerror}") from e
     except KeyError as e:
         raise ConfigError(f"{path} is missing the setting {e}") from e
+    except TypeError as e:
+        raise ConfigError(f"the settings in {path} are not right: {e}") from e
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"{path} is not valid TOML: {e}") from e
     if config.default_workspace not in WORKSPACES:

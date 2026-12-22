@@ -1,7 +1,7 @@
 // Runs on the browser's audio thread. Turns microphone input into chunks of
 // 16-bit samples, so that a busy page cannot cause samples to be missed.
 
-const CHUNK_SECONDS = 2;
+const CHUNK_SECONDS = 1; // Live words cannot appear sooner than this.
 const LEVELS_PER_SECOND = 10;
 
 class Capture extends AudioWorkletProcessor {
