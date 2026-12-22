@@ -22,3 +22,35 @@ audio_extensions = [
     "wav", "w64", "mp3", "m4a", "aac", "flac", "ogg", "opus",
     "wma", "amr", "3gp", "aif", "aiff", "caf",
 ]
+
+[transcription]
+enabled = true
+
+# Words shown while recording, and the transcript made afterwards. Any
+# faster-whisper model name works. After a change, run: python -m echo_server get-models
+live_model = "small.en"
+final_model = "large-v3-turbo"
+
+language = "en"          # Empty means detect it. Models ending in .en know only English.
+live_update_seconds = 1
+
+# "cuda" is the GPU. "cpu" works too, but made this laptop's processor reach 100 °C.
+device = "cuda"
+compute_type = "int8"
+
+# The "nvidia" folder that holds cuBLAS and cuDNN. Empty means the copies in
+# Echo's own environment.
+gpu_libraries = ""
+
+# Another engine can be used by naming a function here. See echo_server/engine.py.
+engine = "echo_server.engine:FasterWhisper"
+
+# Free GPU memory to wait for before loading a model, so that Echo does not
+# push another program off the card.
+[transcription.gpu_memory_mb]
+"small.en" = 900
+"large-v3-turbo" = 1600
+
+# Models that are already on the laptop, as "name" = "/path/to/folder". Others are
+# in the shared Hugging Face folder in your home directory.
+[transcription.model_folders]

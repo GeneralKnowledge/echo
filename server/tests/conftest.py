@@ -1,7 +1,9 @@
+import os
 import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -61,12 +63,26 @@ state_dir = "{tmp_path}/state"
 default_device = "unknown"
 default_workspace = "unclassified"
 audio_extensions = ["wav"]
+[transcription]
+enabled = true
+engine = "tone_engine:ToneEngine"
+live_model = "small.en"
+final_model = "large-v3-turbo"
+language = "en"
+device = "cpu"
+compute_type = "int8"
+live_update_seconds = 1
+gpu_libraries = ""
+model_folders = {{}}
+gpu_memory_mb = {{}}
 """)
     command = [sys.executable, "-m", "echo_server", "--config", str(settings)]
     running = []
+    # So that the transcription process finds tone_engine.
+    environment = {**os.environ, "PYTHONPATH": str(Path(__file__).parent)}
 
     def start():
-        process = subprocess.Popen([*command, "serve"])
+        process = subprocess.Popen([*command, "serve"], env=environment)
         running.append(process)
         for _ in range(100):
             try:

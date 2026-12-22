@@ -1,5 +1,7 @@
+import { getKey, request, setKey } from "./api.js";
 import { Recorder } from "./recorder.js";
 import * as store from "./store.js";
+import { length, TranscriptView } from "./transcript.js";
 import { Uploader } from "./uploader.js";
 
 const $ = (id) => document.getElementById(id);
@@ -7,6 +9,10 @@ const $ = (id) => document.getElementById(id);
 const STATES = {
   idle: "Not recording", starting: "Starting…", recording: "Recording",
   paused: "Paused", interrupted: "Interrupted",
+};
+const STAGES = {
+  pending: "Waiting for its final transcript", running: "Making its final transcript",
+  done: "Transcript ready", failed: "The transcript couldn’t be made",
 };
 const WORKSPACES = { unclassified: "Not sorted yet", work: "Work", personal: "Personal" };
 
@@ -18,10 +24,10 @@ let screenLock = null;
 
 const givenKey = new URLSearchParams(location.hash.slice(1)).get("key");
 if (givenKey) {
-  localStorage.setItem("key", givenKey);
+  setKey(givenKey);
   history.replaceState(null, "", location.pathname);
 }
-const uploader = new Uploader(() => localStorage.getItem("key"), () => refresh());
+const uploader = new Uploader(() => refresh());
 
 // --- Recording
 
@@ -184,14 +190,6 @@ function alert(name, text) {
   $("alert").hidden = !shown;
 }
 
-function length(seconds) {
-  const s = Math.floor(seconds);
-  const two = (n) => String(n).padStart(2, "0");
-  const hours = Math.floor(s / 3600);
-  const minutes = Math.floor(s / 60) % 60;
-  return hours ? `${hours}:${two(minutes)}:${two(s % 60)}` : `${minutes}:${two(s % 60)}`;
-}
-
 function describeConnection(recordings) {
   const waiting = recordings.some((r) => !r.saved && !r.problem && (r.stopped || r.sent < r.chunks));
   switch (uploader.connection) {
@@ -213,6 +211,7 @@ function describe(recording) {
   return sent < 100 ? `${sent}% on the laptop` : "Saving on the laptop…";
 }
 
+let liveId = null; // The laptop's ID for the recording in progress on this phone.
 const items = new Map();
 
 let refreshing = false;
@@ -236,6 +235,7 @@ async function refresh() {
 }
 
 function show(recordings) {
+  liveId = recordings.find((r) => r.clientId === current?.clientId)?.recordingId ?? null;
   if (current) $("timer").textContent = length(current.samples / recorder.sampleRate);
   setText($("connection"), describeConnection(recordings));
   $("empty").hidden = recordings.length > 0;
@@ -253,14 +253,99 @@ function show(recordings) {
       items.set(recording.clientId, item);
       $("recordings").prepend(item);
     }
-    const started = new Date(recording.startedAt).toLocaleString([], {
-      weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-    });
     setText(item.querySelector(".title"),
-      `${started}, ${length(recording.samples / recording.sampleRate)}, ${WORKSPACES[recording.workspace]}`);
+      `${when(recording.startedAt)}, ${length(recording.samples / recording.sampleRate)}, ${WORKSPACES[recording.workspace]}`);
     setText(item.querySelector(".detail"), describe(recording));
     item.querySelector(".actions").hidden = recording.clientId === current?.clientId;
   }
+}
+
+// --- Transcripts and recordings on the laptop
+
+const liveView = new TranscriptView($("transcript"));
+const savedItems = new Map();
+
+// Words come from the laptop, so another phone or computer can follow along too.
+async function follow() {
+  for (;;) {
+    let wait = 3000;
+    try {
+      if (!getKey()) {
+        liveView.say("Connect to the laptop to see words here.");
+      } else if (current && !liveId) {
+        liveView.say("Words will appear when the laptop is connected.");
+      } else {
+        const { recordings } = await request("GET", "recordings");
+        showSaved(recordings);
+        const live = liveId ?? recordings.find((r) => r.state === "receiving")?.recording_id;
+        if (live) {
+          await liveView.update(live);
+          wait = 700;
+        } else if (liveView.recordingId) {
+          // Keep the last conversation on screen, and let the final version replace it.
+          await liveView.update(liveView.recordingId);
+        } else {
+          liveView.say("Words will appear here while you record.");
+        }
+        for (const { view, box, id } of savedItems.values()) {
+          if (!box.hidden && !view.settled) view.settled = !(await view.update(id));
+        }
+      }
+    } catch {
+      // The Laptop section says when it cannot be reached. Leave the words as they are.
+      if (!liveView.recordingId) liveView.say("Words will appear when the laptop is connected.");
+    }
+    await new Promise((resolve) => setTimeout(resolve, document.hidden ? 5000 : wait));
+  }
+}
+
+function showSaved(recordings) {
+  const saved = recordings.filter((r) => r.state === "saved");
+  $("none-saved").hidden = saved.length > 0;
+  for (const [id, { item }] of savedItems) {
+    if (!saved.some((r) => r.recording_id === id)) {
+      item.remove();
+      savedItems.delete(id);
+    }
+  }
+  saved.forEach((recording, i) => {
+    const id = recording.recording_id;
+    if (!savedItems.has(id)) savedItems.set(id, newSavedItem(id));
+    const { item, view } = savedItems.get(id);
+    if ($("saved").children[i] !== item) $("saved").insertBefore(item, $("saved").children[i]);
+    const duration = recording.duration_seconds === null
+      ? "Unknown length" : length(recording.duration_seconds);
+    setText(item.querySelector(".title"),
+      `${when(recording.recorded_at)}, ${duration}, ${WORKSPACES[recording.workspace]}`);
+    setText(item.querySelector(".detail"), STAGES[recording.transcription]);
+    if (recording.transcription !== "done" && recording.transcription !== "failed") {
+      view.settled = false; // It is being transcribed, perhaps again.
+    }
+  });
+}
+
+function newSavedItem(id) {
+  const item = $("saved-recording").content.firstElementChild.cloneNode(true);
+  const box = item.querySelector(".transcript");
+  const view = new TranscriptView(box);
+  const button = item.querySelector(".open");
+  button.onclick = async () => {
+    box.hidden = !box.hidden;
+    button.setAttribute("aria-expanded", String(!box.hidden));
+    if (box.hidden) return;
+    try {
+      view.settled = !(await view.update(id));
+    } catch {
+      view.say("Can’t reach the laptop.");
+    }
+  };
+  return { item, box, view, id };
+}
+
+function when(time) {
+  return new Date(time).toLocaleString([], {
+    weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
 }
 
 function setText(element, text) {
@@ -317,6 +402,7 @@ async function main() {
   setInterval(() => { if (queue.length) writing = writing.then(writeQueue).catch(() => {}); }, 5000);
   refresh();
   uploader.run();
+  follow();
 }
 
 $("start").disabled = true;

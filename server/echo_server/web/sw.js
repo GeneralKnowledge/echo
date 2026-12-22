@@ -2,7 +2,8 @@
 
 const CACHE = "echo";
 const FILES = [
-  "./", "style.css", "app.js", "recorder.js", "store.js", "uploader.js", "worklet.js", "icon.svg",
+  "./", "style.css", "app.js", "api.js", "recorder.js", "store.js", "transcript.js", "uploader.js",
+  "worklet.js", "icon.svg",
 ];
 const SLOW_MS = 2500;
 

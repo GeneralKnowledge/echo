@@ -42,6 +42,7 @@ GAP_SECONDS = 1.0
 _RECORDING = "recording.json"
 _CHUNK_NAME = re.compile(r"(\d{8})-(\d+)-(\d+)\.pcm")
 _SILENCE = bytes(1024 * 1024)
+_RF64_HEADER_BYTES = 80
 
 
 class LiveError(Exception):
@@ -203,6 +204,44 @@ def status(library: Library, recording_id: str) -> dict:
         return _saved(library.load(recording_id))
 
 
+def summary(library: Library, recording_id: str) -> dict:
+    """What a list of recordings shows, whether it is saved or still arriving."""
+    if not is_recording_id(recording_id):
+        raise LiveError("not_found", f"there is no recording {recording_id}")
+    if (library.originals / recording_id).is_dir():
+        manifest = library.load(recording_id)
+        return {
+            "recording_id": recording_id,
+            "state": "saved",
+            "recorded_at": manifest["recorded_at"],
+            "duration_seconds": manifest["duration_seconds"],
+            "workspace": manifest["workspace"],
+            "transcription": manifest["processing"]["transcription"]["status"],
+        }
+    try:
+        details = _details(library.live / recording_id)
+    except LibraryError as e:
+        raise LiveError("not_found", f"there is no recording {recording_id}") from e
+    return {
+        "recording_id": recording_id,
+        "state": "receiving",
+        "recorded_at": details["started_at"],
+        "duration_seconds": None,
+        "workspace": details["workspace"],
+        "transcription": "running",
+    }
+
+
+def recent(library: Library, limit: int) -> list[dict]:
+    """The newest recordings, newest first."""
+    found = []
+    for recording_id in sorted({*library.ids(), *library.live_ids()}, reverse=True)[:limit]:
+        # One may be damaged, or be saved at this very moment.
+        with contextlib.suppress(LibraryError, LiveError):
+            found.append(summary(library, recording_id))
+    return found
+
+
 def _saved(manifest: dict) -> dict:
     return {
         "state": "saved",
@@ -210,6 +249,84 @@ def _saved(manifest: dict) -> dict:
         "samples": manifest["source"].get("received_samples"),
         "duration_seconds": manifest["duration_seconds"],
     }
+
+
+class Reader:
+    """Follows a recording as it grows, and on into the saved file when it is finished.
+
+    It takes no locks, so it never holds up the phone.
+    """
+
+    # The most to hand over at once, so that a long backlog does not fill the memory.
+    LARGEST_READ_SECONDS = 60
+
+    def __init__(
+        self, library: Library, recording_id: str, start: float, largest_remainder: float
+    ):
+        self.library = library
+        self.recording_id = recording_id
+        self.folder = library.live / recording_id
+        details = _details(self.folder)
+        self.sample_rate: int = details["sample_rate"]
+        self.channels: int = details["channels"]
+        self.frame = BYTES_PER_SAMPLE * self.channels
+        self.position = round(start * self.sample_rate)
+        self.largest_remainder = largest_remainder
+        self.more = False
+        self.finished = False
+        # Seconds of the finished recording that were too much to be worth reading.
+        self.left_out: float | None = None
+        self._changed = 0
+        self._stored: list[Chunk] = []
+
+    @property
+    def saved(self) -> bool:
+        return (self.library.originals / self.recording_id).is_dir()
+
+    def new_audio(self) -> list[bytes]:
+        if self.finished:
+            return []
+        # Look before reading: the chunks are deleted once the recording is saved.
+        if self.saved:
+            return self._rest_of_file()
+        limit = self.position + self.LARGEST_READ_SECONDS * self.sample_rate
+        found = []
+        self.more = False
+        try:
+            changed = self.folder.stat().st_mtime_ns
+            if changed != self._changed:
+                self._stored = _chunks(self.folder, self.frame)
+                self._changed = changed
+            for chunk in self._stored:
+                if chunk.end_sample <= self.position:
+                    continue
+                if chunk.start_sample > self.position:
+                    break  # One has not arrived yet.
+                if self.position >= limit:
+                    self.more = True
+                    break
+                skip = (self.position - chunk.start_sample) * self.frame
+                found.append(chunk.path.read_bytes()[skip:])
+                self.position = chunk.end_sample
+        except FileNotFoundError:
+            pass  # It has just been saved. The next call reads the file.
+        return found
+
+    def _rest_of_file(self) -> list[bytes]:
+        self.finished = True
+        self.more = False
+        manifest = self.library.load(self.recording_id)
+        with open(self.library.audio_path(manifest), "rb") as f:
+            header = len(wav_header(0, 1, 1)) if f.read(4) == b"RIFF" else _RF64_HEADER_BYTES
+            total = (manifest["size_bytes"] - header) // self.frame
+            remaining = (total - self.position) / self.sample_rate
+            if remaining > self.largest_remainder:
+                self.left_out = remaining
+                return []
+            f.seek(header + self.position * self.frame)
+            self.position = total
+            data = f.read()
+            return [data] if data else []
 
 
 @contextlib.contextmanager

@@ -2,26 +2,19 @@
 // reads only from storage, so it does not matter whether a chunk was recorded
 // just now, before the Wi-Fi dropped, or before the page was reloaded.
 
+import { getKey, request } from "./api.js";
 import * as store from "./store.js";
 
-const CHUNK_TIMEOUT_MS = 20_000;
 const FINISH_TIMEOUT_MS = 180_000; // The laptop joins the whole recording first.
 const CHECK_MS = 15_000;
 const LONGEST_WAIT_MS = 15_000;
-
-class Refused extends Error {
-  constructor(status, code, message) {
-    super(message);
-    Object.assign(this, { status, code });
-  }
-}
 
 export class Uploader {
   // connecting, connected, unreachable, unpaired or full
   connection = "connecting";
 
-  constructor(getKey, onChange) {
-    Object.assign(this, { getKey, onChange });
+  constructor(onChange) {
+    this.onChange = onChange;
   }
 
   // Call when there may be something new to send.
@@ -35,7 +28,7 @@ export class Uploader {
     for (;;) {
       this.woken = false;
       try {
-        const worked = this.getKey() ? await this.#step() : this.#set("unpaired");
+        const worked = getKey() ? await this.#step() : this.#set("unpaired");
         wait = 1000;
         if (!worked) await this.#sleep(CHECK_MS);
       } catch (error) {
@@ -71,7 +64,7 @@ export class Uploader {
     const next = waiting.find((r) => !r.stopped && r.sent < r.chunks)
       ?? waiting.find((r) => r.stopped && r.chunks > 0);
     if (!next) {
-      await this.#request("GET", "status");
+      await request("GET", "status");
       this.#set("connected");
       return false;
     }
@@ -88,7 +81,7 @@ export class Uploader {
   }
 
   async #start(recording) {
-    const { recording_id } = await this.#request("POST", "recordings", {
+    const { recording_id } = await request("POST", "recordings", {
       json: {
         client_id: recording.clientId,
         started_at: recording.startedAt,
@@ -107,7 +100,7 @@ export class Uploader {
       return;
     }
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", chunk.data));
-    await this.#request("PUT", `recordings/${recording.recordingId}/chunks/${recording.sent}`, {
+    await request("PUT", `recordings/${recording.recordingId}/chunks/${recording.sent}`, {
       body: chunk.data,
       headers: {
         "Echo-Start-Sample": chunk.startSample,
@@ -119,7 +112,7 @@ export class Uploader {
   }
 
   async #finish(recording) {
-    const result = await this.#request("POST", `recordings/${recording.recordingId}/finish`, {
+    const result = await request("POST", `recordings/${recording.recordingId}/finish`, {
       json: { chunks: recording.chunks, samples: recording.samples },
       timeout: FINISH_TIMEOUT_MS,
     });
@@ -153,20 +146,5 @@ export class Uploader {
       return false;
     }
     return true;
-  }
-
-  async #request(method, path, { json, body, headers = {}, timeout = CHUNK_TIMEOUT_MS } = {}) {
-    if (json) {
-      body = JSON.stringify(json);
-      headers = { "Content-Type": "application/json" };
-    }
-    const response = await fetch(`v1/${path}`, {
-      method, body,
-      headers: { ...headers, Authorization: `Bearer ${this.getKey()}` },
-      signal: AbortSignal.timeout(timeout),
-    });
-    const answer = await response.json();
-    if (!response.ok) throw new Refused(response.status, answer.error, answer.message);
-    return answer;
   }
 }

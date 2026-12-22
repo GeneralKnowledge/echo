@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
+import json
 from pathlib import Path as FilePath
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Path, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Path, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 
-from echo_server import live
+from echo_server import live, transcripts
 from echo_server.library import Library, LibraryError
 from echo_server.security import key_matches
+from echo_server.worker import STATUS_FILE
 
 MAX_CHUNK_BYTES = 4 * 1024 * 1024
 MAX_CHUNKS = 10_000_000
@@ -51,7 +54,11 @@ class FinishRequest(BaseModel):
     samples: int = Field(ge=1)
 
 
-def create_app(library: Library, access_key: str) -> FastAPI:
+def create_app(
+    library: Library, access_key: str, transcription_state: FilePath | None = None
+) -> FastAPI:
+    """transcription_state is the folder with the transcriber's status, or None if it is off."""
+
     def authorise(authorization: Annotated[str, Header()] = "") -> None:
         scheme, _, given = authorization.partition(" ")
         if scheme.lower() != "bearer" or not key_matches(given, access_key):
@@ -95,6 +102,38 @@ def create_app(library: Library, access_key: str) -> FastAPI:
     @api.get("/status")
     def server_status() -> dict:
         return {"server": "echo", "interface": 1}
+
+    def transcription_status() -> dict:
+        if transcription_state is None:
+            return {"state": "off", "message": "Transcription is turned off in echo.toml."}
+        with contextlib.suppress(OSError, ValueError):
+            return json.loads((transcription_state / STATUS_FILE).read_text(encoding="utf-8"))
+        return {"state": "loading", "message": "Transcription is starting."}
+
+    @api.get("/recordings")
+    def recordings(limit: Annotated[int, Query(ge=1, le=200)] = 20) -> dict:
+        return {
+            "recordings": live.recent(library, limit),
+            "transcription": transcription_status(),
+        }
+
+    @api.get("/recordings/{recording_id}/transcript")
+    def transcript(recording_id: str, after: Annotated[int, Query(ge=0)] = 0) -> dict:
+        found = live.summary(library, recording_id)
+        best = transcripts.best(library, recording_id)
+        segments = best.segments if best else []
+        return {
+            "recording_id": recording_id,
+            "recording": found["state"],
+            "stage": found["transcription"],
+            "kind": best.kind if best else None,
+            "model": best.model if best else None,
+            "complete": bool(best and best.complete),
+            "count": len(segments),
+            "segments": segments[after:],
+            "unsettled": best.unsettled if best else "",
+            "transcription": transcription_status(),
+        }
 
     @api.post("/recordings")
     def start(body: StartRequest) -> dict:
