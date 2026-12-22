@@ -1,0 +1,24 @@
+[library]
+# Where recordings are kept. A relative path is relative to this file.
+recordings_dir = "recordings"
+
+[server]
+port = 8440
+# Serves only the page that installs Echo's certificate on the phone.
+setup_port = 8441
+# The private address or .local name the phone uses to reach this laptop. Empty
+# means detect it.
+host = ""
+# Holds the server's private key and the phone's access key. Keep it private.
+state_dir = "state"
+
+[import]
+# Used when --device or --workspace is not given.
+default_device = "unknown"
+default_workspace = "unclassified"   # work, personal or unclassified
+
+# Files with other extensions are listed as skipped, never silently ignored.
+audio_extensions = [
+    "wav", "w64", "mp3", "m4a", "aac", "flac", "ogg", "opus",
+    "wma", "amr", "3gp", "aif", "aiff", "caf",
+]
