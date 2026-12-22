@@ -1,72 +1,35 @@
 """Runs the real server over HTTPS, and kills it part way through a recording."""
 
+import dataclasses
 import hashlib
+import ipaddress
 import json
-import socket
 import ssl
 import subprocess
-import sys
-import time
 import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from cryptography import x509
 
-from echo_server.library import Library
-
-
-@pytest.fixture
-def server(tmp_path):
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    config = tmp_path / "echo.toml"
-    config.write_text(f"""
-[library]
-recordings_dir = "{tmp_path}/recordings"
-[server]
-port = {port}
-host = "127.0.0.1"
-state_dir = "{tmp_path}/state"
-[import]
-default_device = "unknown"
-default_workspace = "unclassified"
-audio_extensions = ["wav"]
-""")
-    command = [sys.executable, "-m", "echo_server", "--config", str(config)]
-    running = []
-
-    def start():
-        process = subprocess.Popen([*command, "serve"])
-        running.append(process)
-        for _ in range(100):
-            try:
-                socket.create_connection(("127.0.0.1", port), timeout=1).close()
-                return process
-            except OSError:
-                time.sleep(0.1)
-        raise AssertionError("the server did not start")
-
-    yield start, command
-    for process in running:
-        process.kill()
-        process.wait()
+from echo_server import security
+from echo_server.config import ConfigError
+from echo_server.library import Library, hash_file
 
 
 def test_recording_survives_a_killed_server(server, tmp_path):
-    start, command = server
-    process = start()
-    link = subprocess.run([*command, "pair"], capture_output=True, text=True, check=True).stdout
-    link = next(line for line in link.splitlines() if line.startswith("echo://"))
+    process = server.start()
+    output = subprocess.run(
+        [*server.command, "pair", "--app"], capture_output=True, text=True, check=True
+    ).stdout
+    link = next(line for line in output.splitlines() if line.startswith("echo://"))
     pairing = {k: v[0] for k, v in parse_qs(urlsplit(link).query).items()}
 
-    # Trust only the certificate named by the pairing code, as the app must.
-    address = urlsplit(pairing["url"])
-    pem = ssl.get_server_certificate((address.hostname, address.port))
-    der = ssl.PEM_cert_to_DER_cert(pem)
-    assert hashlib.sha256(der).hexdigest() == pairing["cert"]
-    context = ssl.create_default_context(cadata=pem)
-    context.check_hostname = False
+    # The setup page gives the authority that the pairing code names.
+    with urllib.request.urlopen(f"{server.setup_url}/echo.cer") as response:
+        authority = response.read()
+    assert hashlib.sha256(authority).hexdigest() == pairing["ca"]
+    context = ssl.create_default_context(cadata=authority)
 
     def call(method, path, data, **headers):
         request = urllib.request.Request(
@@ -96,10 +59,47 @@ def test_recording_survives_a_killed_server(server, tmp_path):
         send(sequence)
     process.kill()
     process.wait()
-    start()
+    server.start()
     for sequence in range(5, 10):
         send(sequence)
     totals = json.dumps({"chunks": 10, "samples": 160000}).encode()
     result = call("POST", f"/v1/recordings/{recording_id}/finish", totals, **as_json)
     assert (result["state"], result["duration_seconds"]) == ("saved", 10)
     assert list(Library(tmp_path / "recordings").verify()) == [(recording_id, None)]
+
+
+def test_authority_cannot_vouch_for_public_names(server, tmp_path):
+    """Checked with OpenSSL, because phones enforce the same constraint."""
+    identity = security.load_or_create(server.config)
+    authority = x509.load_pem_x509_certificate(identity.authority_file.read_bytes())
+
+    def accepted(name):
+        certificate, key = tmp_path / "test.pem", tmp_path / "test-key.pem"
+        security._create_server_certificate(
+            certificate, key, authority, server.config.state_dir / "authority-key.pem", [name]
+        )
+        return subprocess.run(
+            ["openssl", "verify", "-x509_strict", "-purpose", "sslserver",
+             "-CAfile", identity.authority_file, certificate],
+            capture_output=True,
+        ).returncode == 0
+
+    assert accepted(x509.DNSName("laptop.local"))
+    assert accepted(x509.IPAddress(ipaddress.ip_address("192.168.1.20")))
+    assert not accepted(x509.DNSName("example.com"))
+    assert not accepted(x509.IPAddress(ipaddress.ip_address("8.8.8.8")))
+    assert not accepted(x509.IPAddress(ipaddress.ip_address("2001:db8::1")))
+
+
+def test_certificate_follows_the_address(server):
+    first = security.load_or_create(server.config)
+    before = hash_file(first.certificate_file)
+    assert hash_file(security.load_or_create(server.config).certificate_file) == before
+
+    moved = dataclasses.replace(server.config, host="192.168.1.99")
+    second = security.load_or_create(moved)
+    assert hash_file(second.certificate_file) != before
+    assert (second.fingerprint, second.access_key) == (first.fingerprint, first.access_key)
+
+    with pytest.raises(ConfigError):
+        security.load_or_create(dataclasses.replace(server.config, host="example.com"))

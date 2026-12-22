@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import errno
+from pathlib import Path as FilePath
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import Depends, FastAPI, Header, Path, Request
+from fastapi import APIRouter, Depends, FastAPI, Header, Path, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import AwareDatetime, BaseModel, Field
 
 from echo_server import live
@@ -18,6 +20,12 @@ from echo_server.security import key_matches
 
 MAX_CHUNK_BYTES = 4 * 1024 * 1024
 MAX_CHUNKS = 10_000_000
+
+_WEB = FilePath(__file__).parent / "web"
+_PAGE_POLICY = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+    "img-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+)
 
 _HTTP_STATUS = {
     "unauthorized": 401,
@@ -49,11 +57,18 @@ def create_app(library: Library, access_key: str) -> FastAPI:
         if scheme.lower() != "bearer" or not key_matches(given, access_key):
             raise live.LiveError("unauthorized", "the access key is missing or wrong")
 
-    app = FastAPI(
-        title="Echo Server",
-        dependencies=[Depends(authorise)],
-        docs_url=None, redoc_url=None, openapi_url=None,
-    )
+    app = FastAPI(title="Echo Server", docs_url=None, redoc_url=None, openapi_url=None)
+    api = APIRouter(prefix="/v1", dependencies=[Depends(authorise)])
+
+    @app.middleware("http")
+    async def headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = _PAGE_POLICY
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        # The page must match the server, so the browser checks for a new one every time.
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
     def failure(status: int, code: str, message: str) -> JSONResponse:
         return JSONResponse({"error": code, "message": message}, status_code=status)
@@ -77,11 +92,11 @@ def create_app(library: Library, access_key: str) -> FastAPI:
             return failure(507, "disk_full", "the laptop's disk is full")
         return failure(500, "storage_error", e.strerror or str(e))
 
-    @app.get("/v1/status")
+    @api.get("/status")
     def server_status() -> dict:
         return {"server": "echo", "interface": 1}
 
-    @app.post("/v1/recordings")
+    @api.post("/recordings")
     def start(body: StartRequest) -> dict:
         recording_id = live.start(
             library,
@@ -94,7 +109,7 @@ def create_app(library: Library, access_key: str) -> FastAPI:
         )
         return {"recording_id": recording_id}
 
-    @app.put("/v1/recordings/{recording_id}/chunks/{sequence}")
+    @api.put("/recordings/{recording_id}/chunks/{sequence}")
     async def chunk(
         request: Request,
         recording_id: str,
@@ -122,12 +137,15 @@ def create_app(library: Library, access_key: str) -> FastAPI:
         )
         return {"stored": sequence}
 
-    @app.post("/v1/recordings/{recording_id}/finish")
+    @api.post("/recordings/{recording_id}/finish")
     def finish(recording_id: str, body: FinishRequest) -> dict:
         return live.finish(library, recording_id, chunks=body.chunks, samples=body.samples)
 
-    @app.get("/v1/recordings/{recording_id}")
+    @api.get("/recordings/{recording_id}")
     def recording(recording_id: str) -> dict:
         return live.status(library, recording_id)
 
+    app.include_router(api)
+    # The page holds nothing private. Everything it shows needs the key.
+    app.mount("/", StaticFiles(directory=_WEB, html=True))
     return app

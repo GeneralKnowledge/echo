@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from echo_server import config as settings
-from echo_server import live, security
+from echo_server import live, security, setup
 from echo_server.importing import ImportFailure, import_recordings
 from echo_server.library import Library, LibraryError
 from echo_server.probe import ffprobe_available
@@ -67,8 +67,10 @@ def _serve(args, config: settings.Config, library: Library) -> int:
     from echo_server.api import create_app
 
     library.create()
-    identity = security.load_or_create(config.state_dir)
-    print(f"Echo Server is at {security.server_url(config)}", flush=True)
+    identity = security.load_or_create(config)
+    setup.start(config.setup_port, identity.authority_file, security.server_url(config))
+    print(f"Echo is at {security.server_url(config)}", flush=True)
+    print("To connect a phone, run the pair command in another terminal.", flush=True)
     uvicorn.run(
         create_app(library, identity.access_key),
         host="0.0.0.0",
@@ -83,10 +85,28 @@ def _serve(args, config: settings.Config, library: Library) -> int:
 def _pair(args, config: settings.Config, library: Library) -> int:
     import segno
 
-    link = security.pairing_link(config, security.load_or_create(config.state_dir))
+    identity = security.load_or_create(config)
+    if args.app:
+        link = security.app_link(config, identity)
+        segno.make(link).terminal(compact=True)
+        print(link)
+        return 0
+
+    print("Keep the serve command running, and put the phone on the same Wi-Fi.")
+    print("\n1. The first time only: scan this and follow the steps on the phone.\n")
+    segno.make(security.setup_url(config)).terminal(compact=True)
+    print(security.setup_url(config))
+    print(f"Certificate SHA-256: {identity.fingerprint}")
+    print("\n2. Scan this to open Echo. It contains your key, so keep it private.\n")
+    link = security.page_link(config, identity)
     segno.make(link).terminal(compact=True)
     print(link)
-    print("Anyone with this code can send recordings to Echo. Keep it private.")
+    if security.is_address(security.server_host(config)):
+        print(
+            "\nThis uses the laptop's current address. If the address changes, the phone has to\n"
+            "connect again, and audio it has not sent stays under the old address. To use a\n"
+            "name that does not change: sudo apt install avahi-daemon, then run pair again."
+        )
     return 0
 
 
@@ -156,7 +176,8 @@ def _parser() -> argparse.ArgumentParser:
     serving = commands.add_parser("serve", help="receive recordings from the phone")
     serving.set_defaults(run=_serve)
 
-    pairing = commands.add_parser("pair", help="show the code that connects the phone")
+    pairing = commands.add_parser("pair", help="show the codes that connect a phone")
+    pairing.add_argument("--app", action="store_true", help="show the code for the native app")
     pairing.set_defaults(run=_pair)
 
     finishing = commands.add_parser(

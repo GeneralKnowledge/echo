@@ -1,20 +1,20 @@
 # Upload interface, version 1
 
-How a recording app sends audio to Echo Server. The app records to its own storage first and uploads from there, so recording never waits for the network.
+How the recording page, or a native app, sends audio to Echo Server. Both are called the app here. The app records to its own storage first and uploads from there, so recording never waits for the network.
 
 ## Pairing
 
-`python -m echo_server pair` shows a QR code that holds this link:
+The recording page is served by Echo Server itself, and gets its key from the link in the second code that `python -m echo_server pair` shows. A native app uses the code from `pair --app`, which holds this link:
 
 ```
-echo://pair?url=https%3A%2F%2F192.168.1.20%3A8440&key=<access key>&cert=<fingerprint>
+echo://pair?url=https%3A%2F%2F192.168.1.20%3A8440&key=<access key>&ca=<fingerprint>
 ```
 
 - `url` is the server's address.
 - `key` is sent with every request as `Authorization: Bearer <key>`. Keep it in the Keychain.
-- `cert` is the SHA-256 of the server's certificate in DER form, as lowercase hex.
+- `ca` is the SHA-256 of Echo's certificate authority in DER form, as lowercase hex.
 
-The certificate is self-signed, so the normal check fails. The app must instead compare the certificate's fingerprint with `cert` and refuse the connection if they differ. It must not skip the check. The name in the certificate does not match the address, and that is expected.
+The server sends its own certificate followed by the authority's. A native app must find the authority with the fingerprint `ca`, and then check the server's certificate and address in the normal way with that as the only trusted authority. The server's certificate is replaced from time to time, and the authority stays the same.
 
 ## Audio format
 

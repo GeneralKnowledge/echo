@@ -13,6 +13,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["httpx>=0.27", "pytest>=8"]
+browser-tests = ["numpy", "playwright"]
 
 [build-system]
 requires = ["setuptools>=68"]
@@ -20,6 +21,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["echo_server"]
+
+[tool.setuptools.package-data]
+echo_server = ["setup.html", "web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

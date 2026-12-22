@@ -30,6 +30,7 @@ class Config:
     state_dir: Path
     host: str
     port: int
+    setup_port: int
 
 
 def load(path: Path = DEFAULT_CONFIG) -> Config:
@@ -46,6 +47,7 @@ def load(path: Path = DEFAULT_CONFIG) -> Config:
             state_dir=(ROOT / Path(server["state_dir"]).expanduser()).resolve(),
             host=server["host"],
             port=server["port"],
+            setup_port=server["setup_port"],
         )
     except OSError as e:
         raise ConfigError(f"cannot read {path}: {e.strerror}") from e

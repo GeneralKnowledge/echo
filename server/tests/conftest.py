@@ -1,7 +1,12 @@
+import socket
 import subprocess
+import sys
+import time
+from types import SimpleNamespace
 
 import pytest
 
+from echo_server import config
 from echo_server.library import Library
 
 
@@ -34,3 +39,49 @@ def tone():
         return path
 
     return make
+
+
+@pytest.fixture
+def server(tmp_path):
+    """The real server, which a test can start, kill and start again."""
+    with socket.socket() as one, socket.socket() as two:
+        one.bind(("127.0.0.1", 0))
+        two.bind(("127.0.0.1", 0))
+        port, setup_port = one.getsockname()[1], two.getsockname()[1]
+    settings = tmp_path / "echo.toml"
+    settings.write_text(f"""
+[library]
+recordings_dir = "{tmp_path}/recordings"
+[server]
+port = {port}
+setup_port = {setup_port}
+host = "127.0.0.1"
+state_dir = "{tmp_path}/state"
+[import]
+default_device = "unknown"
+default_workspace = "unclassified"
+audio_extensions = ["wav"]
+""")
+    command = [sys.executable, "-m", "echo_server", "--config", str(settings)]
+    running = []
+
+    def start():
+        process = subprocess.Popen([*command, "serve"])
+        running.append(process)
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                return process
+            except OSError:
+                time.sleep(0.1)
+        raise AssertionError("the server did not start")
+
+    yield SimpleNamespace(
+        start=start,
+        command=command,
+        config=config.load(settings),
+        setup_url=f"http://127.0.0.1:{setup_port}",
+    )
+    for process in running:
+        process.kill()
+        process.wait()

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Echo</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body data-state="idle">
+  <header id="indicator">
+    <div class="row"><span class="dot" aria-hidden="true"></span><strong id="state" role="status">Not recording</strong></div>
+    <div id="timer">0:00</div>
+    <div id="meter" aria-hidden="true"><div id="level"></div></div>
+  </header>
+
+  <main>
+    <p id="alert" role="alert" hidden></p>
+
+    <section id="controls">
+      <fieldset id="workspaces">
+        <legend>Save to</legend>
+        <label><input type="radio" name="workspace" value="unclassified" checked><span>Decide later</span></label>
+        <label><input type="radio" name="workspace" value="work"><span>Work</span></label>
+        <label><input type="radio" name="workspace" value="personal"><span>Personal</span></label>
+      </fieldset>
+      <div class="buttons">
+        <button id="start" class="record">Start recording</button>
+        <button id="pause" hidden>Pause</button>
+        <button id="resume" class="record" hidden>Resume</button>
+        <button id="stop" hidden>Stop</button>
+      </div>
+      <p id="hint" class="quiet">Make sure that everyone has agreed to be recorded.</p>
+    </section>
+
+    <section>
+      <h2>Laptop</h2>
+      <p id="connection" role="status">Connecting…</p>
+    </section>
+
+    <section>
+      <h2>Live transcript</h2>
+      <div id="transcript" aria-live="polite"><p class="quiet">Transcription isn’t set up yet. Words will appear here once it is.</p></div>
+    </section>
+
+    <section>
+      <h2>On this phone</h2>
+      <p id="empty" class="quiet">No recordings.</p>
+      <ul id="recordings"></ul>
+    </section>
+  </main>
+
+  <template id="recording">
+    <li>
+      <div class="title"></div>
+      <div class="detail"></div>
+      <div class="actions">
+        <button class="export">Save as file</button>
+        <button class="remove">Remove</button>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

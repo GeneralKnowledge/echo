@@ -1,6 +1,6 @@
 # Echo Server
 
-Echo Server runs on the laptop. It receives recordings from the phone, imports them from files, and keeps every original unchanged.
+Echo Server runs on the laptop. It serves the page that records on the phone, receives those recordings, imports them from files, and keeps every original unchanged.
 
 ## Setup
 
@@ -17,22 +17,33 @@ Run the commands below from this folder, as `.venv/bin/python -m echo_server <co
 
 | Command | What it does |
 |---|---|
-| `serve` | Receive recordings from the phone. |
-| `pair` | Show the QR code that connects the phone. |
+| `serve` | Run Echo, so that the phone can record and send audio. |
+| `pair` | Show the QR codes that connect a phone. |
 | `finish <id>` | Save an unfinished recording when the phone cannot send the rest. |
 | `import <folder or file>` | Import new recordings from a recorder or a folder. |
 | `list` | List recordings and their processing status. |
 | `verify` | Re-read every original and check that it is unchanged. |
 
-## Receiving from the phone
+## Recording on the phone
 
-`serve` listens on port 8440, which the laptop's firewall must allow. The connection is encrypted, and the phone needs the key in the pairing code.
+1. Run `serve` and leave it running. If the laptop has a firewall, allow ports 8440 and 8441.
+2. In another terminal, run `pair`. It shows two QR codes.
+3. The first time only, scan the first code and follow the steps. They install a certificate, because Safari allows the microphone only on a page that the phone trusts.
+4. Scan the second code to open Echo, and bookmark it. Use it in Safari itself: the microphone has been reported to fail in pages added to the Home Screen.
 
-The pairing code contains the laptop's address. Install `avahi-daemon` to use `<hostname>.local`, which keeps working when the address changes. Otherwise, give the laptop a fixed address in your router, or set `host` in `echo.toml`.
+**Keep Echo open and the phone unlocked while you record.** An iPhone stops a page's microphone when it locks, when you switch apps, or during a call. Echo shows when that happens and starts again when it can. The break is noted in the recording's manifest.
 
-Each chunk of audio is on the laptop's disk before the phone is told that it arrived, so stopping either side does not lose it. While a recording is arriving, it is in `recordings/live/<ID>/`. When it is complete, it becomes a WAV file among the originals.
+Echo stores audio on the phone first, then sends it to the laptop every 2 seconds. If the laptop is out of reach, recording carries on and the rest is sent when both are connected and Echo is open. The page also opens without the laptop, once it has been opened with it.
 
-The app is described in [the upload interface](../docs/upload-interface.md).
+The phone keeps its copy until you remove it, or until it is full. Then Echo removes the oldest copies that the laptop has confirmed. An hour is about 346 MB at the 48 kHz that most iPhones use. Safari may delete a site's data after 7 days of use without visiting that site, so do not leave unsent audio on the phone for long.
+
+### A steady address
+
+Install `avahi-daemon` before you pair, so that the phone uses `<hostname>.local`. Without it, the phone uses the laptop's current address. If that changes, you have to pair again, and unsent audio stays with the page at the old address. You can also set `host` in `echo.toml`.
+
+### How a recording is stored
+
+Each chunk is on the laptop's disk before the phone is told that it arrived, so stopping either side does not lose it. While a recording is arriving, it is in `recordings/live/<ID>/`. When it is complete, it becomes a WAV file among the originals. The details are in [the upload interface](../docs/upload-interface.md).
 
 ## Importing files
 
@@ -59,11 +70,22 @@ For a phone recording, `source.gaps` lists the pauses and interruptions, and `so
 
 ## Privacy
 
-Git ignores the recordings, keys, audio files and databases. The recordings are not encrypted on disk yet, so keep them on an encrypted disk. To disconnect every phone, delete `state/access-key`, restart `serve`, and pair again.
+Git ignores the recordings, keys, audio files and databases. The recordings are not encrypted on disk yet, so keep them on an encrypted disk.
+
+The certificate that you install on the phone is limited to `.local` names and private addresses. Its key is in `state/`, which must stay private.
+
+To disconnect every phone, delete `state/access-key`, restart `serve`, and pair again. To also replace the certificate, delete all of `state/`, and remove the old certificate from the phone.
 
 ## Tests
 
 ```
 .venv/bin/pip install -e '.[dev]'
 .venv/bin/python -m pytest
+```
+
+The tests of the recording page need a browser, and are skipped without one:
+
+```
+.venv/bin/pip install -e '.[dev,browser-tests]'
+.venv/bin/playwright install chromium
 ```

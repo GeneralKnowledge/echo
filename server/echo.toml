@@ -4,7 +4,10 @@ recordings_dir = "recordings"
 
 [server]
 port = 8440
-# The name or address the phone uses to reach this laptop. Empty means detect it.
+# Serves only the page that installs Echo's certificate on the phone.
+setup_port = 8441
+# The private address or .local name the phone uses to reach this laptop. Empty
+# means detect it.
 host = ""
 # Holds the server's private key and the phone's access key. Keep it private.
 state_dir = "state"
